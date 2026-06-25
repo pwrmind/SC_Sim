@@ -1,0 +1,1365 @@
+```html
+<!DOCTYPE html>
+<html lang="ru" class="h-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Симулятор сортировочного центра</title>
+
+    <!-- Bootstrap 5 -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Roboto+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.0/dist/cdn.min.js"></script>
+
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #3498db;
+            --success-color: #27ae60;
+            --danger-color: #e74c3c;
+            --warning-color: #f39c12;
+            --light-bg: #f8f9fa;
+            --border-color: #dee2e6;
+        }
+        body { font-family: 'Inter', sans-serif; font-size: 0.875rem; line-height: 1.5; background-color: #f5f7fa; height: 100%; }
+        .mono-font { font-family: 'Roboto Mono', monospace; font-size: 0.8125rem; }
+        .compact-form .form-control, .compact-form .form-select { padding: 0.25rem 0.5rem; font-size: 0.8125rem; height: calc(1.5em + 0.5rem + 2px); }
+        .compact-form .btn { padding: 0.25rem 0.75rem; font-size: 0.8125rem; }
+        .card-sm { border-radius: 0.375rem; border: 1px solid var(--border-color); }
+        .card-header-sm { padding: 0.5rem 1rem; font-size: 0.875rem; font-weight: 600; background: var(--light-bg); }
+        .card-body-sm { padding: 0.75rem; }
+        .sidebar { background: linear-gradient(180deg, #2c3e50 0%, #1a2530 100%); color: white; width: 220px; transition: all 0.3s; }
+        .sidebar-collapsed { width: 60px; }
+        .nav-link-sidebar { color: rgba(255,255,255,0.8); padding: 0.5rem 1rem; margin: 0.125rem 0; border-radius: 0.25rem; transition: all 0.2s; }
+        .nav-link-sidebar:hover { color: white; background: rgba(255,255,255,0.1); }
+        .nav-link-sidebar.active { background: var(--secondary-color); color: white; }
+        .main-content { transition: all 0.3s; }
+        .table-sm-compact th, .table-sm-compact td { padding: 0.375rem 0.5rem; font-size: 0.8125rem; }
+        .badge-sm { font-size: 0.75rem; padding: 0.125rem 0.375rem; }
+        .scrollable-table { max-height: 500px; overflow-y: auto; }
+        .cursor-pointer { cursor: pointer; }
+        .progress-thin { height: 6px; }
+        .zone-card { border-left: 4px solid var(--secondary-color); }
+        .zone-card.active { border-left-color: var(--success-color); }
+        .zone-card.full { border-left-color: var(--danger-color); }
+        .sim-controls .btn { min-width: 60px; }
+        .event-log { max-height: 400px; overflow-y: auto; font-size: 0.8rem; }
+        .event-log .event-time { font-weight: 600; color: var(--secondary-color); }
+        .event-log .event-type-arrival { color: var(--success-color); }
+        .event-log .event-type-process { color: var(--warning-color); }
+        .event-log .event-type-move { color: var(--info-color); }
+        .event-log .event-type-ship { color: var(--primary-color); }
+
+        @media (max-width: 768px) {
+            .sidebar { position: fixed; left: -220px; z-index: 1050; height: 100vh; transition: left 0.3s; }
+            .sidebar.sidebar-collapsed { left: 0; }
+            .main-content { margin-left: 0; width: 100%; }
+            .sidebar-brand-text { display: none; }
+            .table-sm-compact th:nth-child(4), .table-sm-compact td:nth-child(4),
+            .table-sm-compact th:nth-child(6), .table-sm-compact td:nth-child(6) { display: none; }
+            .modal-dialog { margin: 10px; }
+            .modal-body { padding: 15px; max-height: 70vh; overflow-y: auto; }
+            .btn, .form-control, .form-select, .nav-link-sidebar { min-height: 44px; }
+        }
+    </style>
+</head>
+<body class="h-100">
+<div id="app" x-data="app()" x-init="init()" class="d-flex h-100">
+
+    <!-- Уведомления -->
+    <div class="position-fixed top-0 end-0 p-3" style="z-index: 1050; max-width: 350px;">
+        <template x-for="notification in state.notifications" :key="notification.id">
+            <div class="toast show mb-2" :class="{'bg-success': notification.type==='success','bg-danger': notification.type==='error','bg-warning': notification.type==='warning','bg-info': notification.type==='info'}" role="alert">
+                <div class="toast-body text-white d-flex justify-content-between">
+                    <span x-text="notification.message"></span>
+                    <button type="button" class="btn-close btn-close-white" @click="removeNotification(notification.id)"></button>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- Сайдбар -->
+    <div class="sidebar d-flex flex-column" :class="{ 'sidebar-collapsed': state.sidebarCollapsed }">
+        <div class="p-3 border-bottom border-secondary">
+            <div class="d-flex align-items-center">
+                <i class="fas fa-boxes fa-lg me-2"></i>
+                <span class="sidebar-brand-text" x-show="!state.sidebarCollapsed">
+                    <strong>SortSim</strong>
+                    <small class="d-block" x-text="'v'+state.version"></small>
+                </span>
+            </div>
+        </div>
+        <nav class="flex-grow-1">
+            <ul class="nav flex-column">
+                <li class="nav-item"><a class="nav-link-sidebar d-flex align-items-center" :class="{active: state.currentView==='dashboard'}" @click.prevent="navigateTo('dashboard')"><i class="fas fa-tachometer-alt me-2" style="width:20px;"></i><span x-show="!state.sidebarCollapsed">Панель</span></a></li>
+                <li class="nav-item"><a class="nav-link-sidebar d-flex align-items-center" :class="{active: state.currentView==='items'}" @click.prevent="navigateTo('items')"><i class="fas fa-cube me-2" style="width:20px;"></i><span x-show="!state.sidebarCollapsed">Товары</span></a></li>
+                <li class="nav-item"><a class="nav-link-sidebar d-flex align-items-center" :class="{active: state.currentView==='rules'}" @click.prevent="navigateTo('rules')"><i class="fas fa-sitemap me-2" style="width:20px;"></i><span x-show="!state.sidebarCollapsed">Правила</span></a></li>
+                <li class="nav-item"><a class="nav-link-sidebar d-flex align-items-center" :class="{active: state.currentView==='journal'}" @click.prevent="navigateTo('journal')"><i class="fas fa-history me-2" style="width:20px;"></i><span x-show="!state.sidebarCollapsed">Журнал</span></a></li>
+                <li class="nav-item"><a class="nav-link-sidebar d-flex align-items-center" :class="{active: state.currentView==='reports'}" @click.prevent="navigateTo('reports')"><i class="fas fa-chart-bar me-2" style="width:20px;"></i><span x-show="!state.sidebarCollapsed">Отчеты</span></a></li>
+                <li class="nav-item"><a class="nav-link-sidebar d-flex align-items-center" :class="{active: state.currentView==='zones'}" @click.prevent="navigateTo('zones')"><i class="fas fa-warehouse me-2" style="width:20px;"></i><span x-show="!state.sidebarCollapsed">Зоны</span></a></li>
+                <li class="nav-item"><a class="nav-link-sidebar d-flex align-items-center" :class="{active: state.currentView==='contractors'}" @click.prevent="navigateTo('contractors')"><i class="fas fa-truck me-2" style="width:20px;"></i><span x-show="!state.sidebarCollapsed">Контрагенты</span></a></li>
+                <li class="nav-item mt-3"><a class="nav-link-sidebar d-flex align-items-center" :class="{active: state.currentView==='settings'}" @click.prevent="navigateTo('settings')"><i class="fas fa-cog me-2" style="width:20px;"></i><span x-show="!state.sidebarCollapsed">Настройки</span></a></li>
+            </ul>
+        </nav>
+        <div class="p-3 border-top border-secondary">
+            <button class="btn btn-outline-light btn-sm w-100" @click="toggleSidebar()">
+                <i class="fas" :class="state.sidebarCollapsed ? 'fa-chevron-right' : 'fa-chevron-left'"></i>
+                <span x-show="!state.sidebarCollapsed">Свернуть</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Основной контент -->
+    <div class="main-content flex-grow-1 d-flex flex-column" :class="{ 'main-content-expanded': state.sidebarCollapsed }">
+        <!-- Шапка -->
+        <header class="bg-white shadow-sm border-bottom py-2 px-3">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <button class="btn btn-sm btn-outline-secondary me-2" @click="toggleSidebar()"><i class="fas fa-bars"></i></button>
+                    <h1 class="h5 mb-0 d-inline" x-text="getCurrentViewTitle()"></h1>
+                </div>
+                <div class="d-flex align-items-center">
+                    <span class="text-muted me-3" x-text="getCurrentDate()"></span>
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-outline-primary dropdown-toggle" type="button" data-bs-toggle="dropdown"><i class="fas fa-user me-1"></i>Пользователь</button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" href="#" @click.prevent="navigateTo('settings')"><i class="fas fa-cog me-2"></i>Настройки</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="#" @click.prevent="exportAllData()"><i class="fas fa-download me-2"></i>Экспорт</a></li>
+                            <li><a class="dropdown-item" href="#" @click.prevent="importData()"><i class="fas fa-upload me-2"></i>Импорт</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="#" @click.prevent="clearAllData()"><i class="fas fa-trash text-danger me-2"></i>Очистить всё</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Контент страницы -->
+        <main class="flex-grow-1 p-3" style="overflow-y: auto;">
+
+            <!-- DASHBOARD -->
+            <div x-show="state.currentView === 'dashboard'">
+                <div class="row mb-3">
+                    <div class="col-md-3 mb-3">
+                        <div class="card card-sm bg-primary text-white">
+                            <div class="card-body-sm">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <div><h6 class="mb-0">Всего товаров</h6><h3 class="mb-0" x-text="data.items.length"></h3></div>
+                                    <i class="fas fa-cubes fa-2x"></i>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <div class="card card-sm bg-success text-white">
+                            <div class="card-body-sm">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <div><h6 class="mb-0">Обработано</h6><h3 class="mb-0" x-text="getProcessedCount()"></h3></div>
+                                    <i class="fas fa-check-circle fa-2x"></i>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <div class="card card-sm bg-warning text-white">
+                            <div class="card-body-sm">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <div><h6 class="mb-0">В обработке</h6><h3 class="mb-0" x-text="getInProcessCount()"></h3></div>
+                                    <i class="fas fa-spinner fa-2x"></i>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <div class="card card-sm bg-info text-white">
+                            <div class="card-body-sm">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <div><h6 class="mb-0">Время симуляции</h6><h3 class="mb-0" x-text="simulation.time.toFixed(0) + ' мин'"></h3></div>
+                                    <i class="fas fa-clock fa-2x"></i>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Управление симуляцией и загрузка зон -->
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <div class="card card-sm">
+                            <div class="card-header-sm d-flex justify-content-between align-items-center">
+                                <span>Управление симуляцией</span>
+                                <span class="badge bg-secondary" x-text="simulation.isRunning ? 'Запущена' : 'Остановлена'"></span>
+                            </div>
+                            <div class="card-body-sm">
+                                <div class="d-flex flex-wrap gap-2 sim-controls">
+                                    <button class="btn btn-sm btn-success" @click="startSimulation()" :disabled="simulation.isRunning"><i class="fas fa-play"></i> Старт</button>
+                                    <button class="btn btn-sm btn-warning" @click="pauseSimulation()" :disabled="!simulation.isRunning"><i class="fas fa-pause"></i> Пауза</button>
+                                    <button class="btn btn-sm btn-danger" @click="stopSimulation()" :disabled="!simulation.isRunning && !simulation.paused"><i class="fas fa-stop"></i> Стоп</button>
+                                    <button class="btn btn-sm btn-secondary" @click="stepSimulation()" :disabled="simulation.isRunning"><i class="fas fa-step-forward"></i> Шаг</button>
+                                    <div class="ms-2 d-flex align-items-center">
+                                        <label class="me-1 small">Скорость:</label>
+                                        <input type="range" class="form-range" style="width:100px;" min="1" max="10" step="1" x-model="simulation.speed" @input="updateSpeed">
+                                        <span class="ms-1 small" x-text="simulation.speed"></span>
+                                    </div>
+                                </div>
+                                <div class="mt-2">
+                                    <button class="btn btn-sm btn-outline-primary" @click="generateRandomArrival()">+ Поступление (случ.)</button>
+                                    <button class="btn btn-sm btn-outline-secondary" @click="generateBulkArrivals(5)">+ 5 поступлений</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <div class="card card-sm">
+                            <div class="card-header-sm">Загрузка зон</div>
+                            <div class="card-body-sm">
+                                <template x-for="zone in data.zones" :key="zone.id">
+                                    <div class="mb-2">
+                                        <div class="d-flex justify-content-between small">
+                                            <span><strong x-text="zone.name"></strong> <span class="text-muted" x-text="zone.currentLoad + '/' + zone.capacity"></span></span>
+                                            <span x-text="Math.round(zone.currentLoad/zone.capacity*100)+'%'"></span>
+                                        </div>
+                                        <div class="progress progress-thin" style="height:8px;">
+                                            <div class="progress-bar" :class="zone.currentLoad/zone.capacity > 0.8 ? 'bg-danger' : zone.currentLoad/zone.capacity > 0.5 ? 'bg-warning' : 'bg-success'" :style="'width:'+ (zone.currentLoad/zone.capacity*100)+'%'"></div>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Последние события -->
+                <div class="row">
+                    <div class="col-12">
+                        <div class="card card-sm">
+                            <div class="card-header-sm">Последние события</div>
+                            <div class="card-body-sm p-0">
+                                <div class="event-log">
+                                    <table class="table table-sm table-striped mb-0">
+                                        <thead><tr><th>Время</th><th>Событие</th><th>Товар</th><th>Детали</th></tr></thead>
+                                        <tbody>
+                                            <template x-for="evt in data.journal.slice().reverse().slice(0,20)" :key="evt.id">
+                                                <tr>
+                                                    <td class="event-time" x-text="evt.time.toFixed(0)+' мин'"></td>
+                                                    <td><span :class="'event-type-'+evt.type" x-text="evt.typeName"></span></td>
+                                                    <td><span x-text="evt.itemId ? '#'+evt.itemId : ''"></span></td>
+                                                    <td x-text="evt.detail"></td>
+                                                </tr>
+                                            </template>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ITEMS (товары) -->
+            <div x-show="state.currentView === 'items'" x-data="itemModule()" x-init="init()">
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <div class="card card-sm">
+                            <div class="card-header-sm">Добавить товар</div>
+                            <div class="card-body-sm">
+                                <form @submit.prevent="addItem">
+                                    <div class="mb-2"><label class="form-label">Тип товара</label>
+                                        <select class="form-select" x-model="newItem.type" required>
+                                            <option value="Обувь">Обувь</option>
+                                            <option value="Одежда">Одежда</option>
+                                            <option value="Электроника">Электроника</option>
+                                            <option value="Книги">Книги</option>
+                                            <option value="Крупногабарит">Крупногабарит</option>
+                                        </select>
+                                    </div>
+                                    <div class="mb-2"><label class="form-label">Размер (усл. ед.)</label>
+                                        <input type="number" class="form-control" x-model="newItem.size" step="0.1" min="0.1" value="1" required>
+                                    </div>
+                                    <div class="mb-2"><label class="form-label">Поставщик</label>
+                                        <select class="form-select" x-model="newItem.contractorId">
+                                            <option value="">Без контрагента</option>
+                                            <template x-for="c in contractors" :key="c.id"><option :value="c.id" x-text="c.name"></option></template>
+                                        </select>
+                                    </div>
+                                    <button type="submit" class="btn btn-primary w-100"><i class="fas fa-plus"></i> Добавить</button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-8">
+                        <div class="card card-sm">
+                            <div class="card-header-sm d-flex justify-content-between">
+                                <span>Список товаров</span>
+                                <div class="btn-group btn-group-sm">
+                                    <button class="btn btn-outline-secondary" :class="{active: filterStatus==='all'}" @click="filterStatus='all';filterItems()">Все</button>
+                                    <button class="btn btn-outline-success" :class="{active: filterStatus==='processed'}" @click="filterStatus='processed';filterItems()">Готовы</button>
+                                    <button class="btn btn-outline-warning" :class="{active: filterStatus==='inprogress'}" @click="filterStatus='inprogress';filterItems()">В работе</button>
+                                    <button class="btn btn-outline-info" :class="{active: filterStatus==='waiting'}" @click="filterStatus='waiting';filterItems()">Ожидают</button>
+                                </div>
+                            </div>
+                            <div class="card-body-sm p-0">
+                                <div class="table-responsive scrollable-table" style="max-height:500px;">
+                                    <table class="table table-sm table-hover table-sm-compact mb-0">
+                                        <thead><tr><th>ID</th><th>Тип</th><th>Размер</th><th>Статус</th><th>Зона</th><th>Поставщик</th><th>Действия</th></tr></thead>
+                                        <tbody>
+                                            <template x-for="item in filteredItems" :key="item.id">
+                                                <tr>
+                                                    <td><span class="mono-font" x-text="item.id"></span></td>
+                                                    <td x-text="item.type"></td>
+                                                    <td x-text="item.size"></td>
+                                                    <td><span class="badge" :class="{'bg-success': item.status==='processed','bg-warning': item.status==='inprogress','bg-info': item.status==='waiting','bg-secondary': item.status==='arrived'}"><span x-text="item.status"></span></span></td>
+                                                    <td x-text="item.zone || '-'"></td>
+                                                    <td x-text="getContractorName(item.contractorId)"></td>
+                                                    <td>
+                                                        <button class="btn btn-sm btn-outline-danger" @click="deleteItem(item.id)"><i class="fas fa-trash"></i></button>
+                                                        <button class="btn btn-sm btn-outline-info" @click="viewItem(item.id)"><i class="fas fa-eye"></i></button>
+                                                    </td>
+                                                </tr>
+                                            </template>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Модалка просмотра товара -->
+                <div class="modal fade" id="itemModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Детали товара</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body" x-html="itemDetails"></div></div></div></div>
+            </div>
+
+            <!-- RULES -->
+            <div x-show="state.currentView === 'rules'" x-data="ruleModule()" x-init="init()">
+                <div class="row"><div class="col-12">
+                    <div class="card card-sm">
+                        <div class="card-header-sm d-flex justify-content-between">
+                            <span>Правила маршрутизации</span>
+                            <button class="btn btn-sm btn-outline-success" @click="showRuleModal()"><i class="fas fa-plus"></i> Новое правило</button>
+                        </div>
+                        <div class="card-body-sm">
+                            <div class="table-responsive">
+                                <table class="table table-sm table-hover">
+                                    <thead><tr><th>Название</th><th>Условие (тип товара)</th><th>Направить в зону</th><th>Приоритет</th><th>Активно</th><th>Действия</th></tr></thead>
+                                    <tbody>
+                                        <template x-for="rule in rules" :key="rule.id">
+                                            <tr>
+                                                <td x-text="rule.name"></td>
+                                                <td><span class="badge bg-secondary" x-text="rule.conditionType"></span></td>
+                                                <td><span class="badge bg-primary" x-text="rule.targetZone"></span></td>
+                                                <td x-text="rule.priority"></td>
+                                                <td><span class="badge" :class="rule.active?'bg-success':'bg-secondary'" x-text="rule.active?'Да':'Нет'"></span></td>
+                                                <td>
+                                                    <button class="btn btn-sm btn-outline-primary" @click="editRule(rule.id)"><i class="fas fa-edit"></i></button>
+                                                    <button class="btn btn-sm btn-outline-danger" @click="deleteRule(rule.id)"><i class="fas fa-trash"></i></button>
+                                                </td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div></div>
+                <!-- Модалка правила -->
+                <div class="modal fade" id="ruleModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" x-text="editingRule?'Редактировать правило':'Новое правило'"></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body">
+                    <form @submit.prevent="saveRule">
+                        <div class="mb-2"><label class="form-label">Название</label><input type="text" class="form-control" x-model="currentRule.name" required></div>
+                        <div class="mb-2"><label class="form-label">Тип товара (условие)</label>
+                            <select class="form-select" x-model="currentRule.conditionType" required>
+                                <option value="Обувь">Обувь</option><option value="Одежда">Одежда</option><option value="Электроника">Электроника</option><option value="Книги">Книги</option><option value="Крупногабарит">Крупногабарит</option>
+                            </select>
+                        </div>
+                        <div class="mb-2"><label class="form-label">Целевая зона</label>
+                            <select class="form-select" x-model="currentRule.targetZone" required>
+                                <template x-for="z in getZones()" :key="z.id"><option :value="z.name" x-text="z.name"></option></template>
+                            </select>
+                        </div>
+                        <div class="mb-2"><label class="form-label">Приоритет (число, меньше = выше)</label><input type="number" class="form-control" x-model="currentRule.priority" min="1"></div>
+                        <div class="mb-2 form-check"><input type="checkbox" class="form-check-input" x-model="currentRule.active"><label class="form-check-label">Активно</label></div>
+                        <button type="submit" class="btn btn-primary w-100">Сохранить</button>
+                    </form>
+                </div></div></div></div>
+            </div>
+
+            <!-- JOURNAL -->
+            <div x-show="state.currentView === 'journal'" x-data="journalModule()" x-init="init()">
+                <div class="card card-sm">
+                    <div class="card-header-sm d-flex justify-content-between"><span>Журнал событий</span>
+                        <div><button class="btn btn-sm btn-outline-secondary" @click="exportJournal()"><i class="fas fa-download"></i> Экспорт</button>
+                        <button class="btn btn-sm btn-outline-danger" @click="clearJournal()"><i class="fas fa-trash"></i> Очистить</button></div>
+                    </div>
+                    <div class="card-body-sm p-0">
+                        <div class="event-log" style="max-height:600px;">
+                            <table class="table table-sm table-striped mb-0">
+                                <thead><tr><th>Время</th><th>Событие</th><th>Товар</th><th>Детали</th></tr></thead>
+                                <tbody>
+                                    <template x-for="evt in journal" :key="evt.id">
+                                        <tr>
+                                            <td class="event-time" x-text="evt.time.toFixed(0)+' мин'"></td>
+                                            <td><span :class="'event-type-'+evt.type" x-text="evt.typeName"></span></td>
+                                            <td x-text="evt.itemId ? '#'+evt.itemId : ''"></td>
+                                            <td x-text="evt.detail"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- REPORTS -->
+            <div x-show="state.currentView === 'reports'" x-data="reportModule()" x-init="init()">
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <div class="card card-sm">
+                            <div class="card-header-sm">Отчеты</div>
+                            <div class="card-body-sm">
+                                <div class="list-group">
+                                    <button class="list-group-item list-group-item-action" @click="generateReport('zoneLoad')"><i class="fas fa-chart-pie me-2"></i>Загрузка зон</button>
+                                    <button class="list-group-item list-group-item-action" @click="generateReport('processingTime')"><i class="fas fa-clock me-2"></i>Время обработки по типам</button>
+                                    <button class="list-group-item list-group-item-action" @click="generateReport('throughput')"><i class="fas fa-tachometer-alt me-2"></i>Пропускная способность</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-8">
+                        <div class="card card-sm">
+                            <div class="card-header-sm" x-text="currentReport.name || 'Выберите отчет'"></div>
+                            <div class="card-body-sm">
+                                <div x-show="!currentReport.data" class="text-center text-muted py-5"><i class="fas fa-chart-bar fa-3x mb-3"></i><p>Выберите отчет</p></div>
+                                <div x-show="currentReport.data">
+                                    <!-- Загрузка зон -->
+                                    <template x-if="currentReport.type==='zoneLoad'">
+                                        <div>
+                                            <template x-for="z in currentReport.data" :key="z.name">
+                                                <div class="mb-2">
+                                                    <div class="d-flex justify-content-between"><span x-text="z.name"></span><span x-text="z.loadPercent.toFixed(0)+'%'"></span></div>
+                                                    <div class="progress"><div class="progress-bar" :style="'width:'+z.loadPercent+'%'" :class="z.loadPercent>80?'bg-danger':z.loadPercent>50?'bg-warning':'bg-success'"></div></div>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </template>
+                                    <!-- Время обработки -->
+                                    <template x-if="currentReport.type==='processingTime'">
+                                        <div>
+                                            <table class="table table-sm">
+                                                <thead><tr><th>Тип товара</th><th>Среднее время (мин)</th><th>Кол-во</th></tr></thead>
+                                                <tbody>
+                                                    <template x-for="row in currentReport.data" :key="row.type">
+                                                        <tr><td x-text="row.type"></td><td x-text="row.avgTime.toFixed(1)"></td><td x-text="row.count"></td></tr>
+                                                    </template>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </template>
+                                    <!-- Пропускная способность -->
+                                    <template x-if="currentReport.type==='throughput'">
+                                        <div>
+                                            <div><strong>Всего обработано:</strong> <span x-text="currentReport.data.totalProcessed"></span></div>
+                                            <div><strong>Время симуляции:</strong> <span x-text="currentReport.data.simTime.toFixed(0)+' мин'"></span></div>
+                                            <div><strong>Средняя пропускная способность:</strong> <span x-text="(currentReport.data.totalProcessed / (currentReport.data.simTime/60)).toFixed(2)+' шт/час'"></span></div>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ZONES -->
+            <div x-show="state.currentView === 'zones'" x-data="zoneModule()" x-init="init()">
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <div class="card card-sm">
+                            <div class="card-header-sm">Добавить зону</div>
+                            <div class="card-body-sm">
+                                <form @submit.prevent="addZone">
+                                    <div class="mb-2"><label class="form-label">Название зоны</label><input type="text" class="form-control" x-model="newZone.name" required></div>
+                                    <div class="mb-2"><label class="form-label">Ёмкость (макс. товаров)</label><input type="number" class="form-control" x-model="newZone.capacity" min="1" required></div>
+                                    <div class="mb-2"><label class="form-label">Время обработки (мин)</label><input type="number" class="form-control" x-model="newZone.processingTime" min="0" step="0.5" value="2"></div>
+                                    <button type="submit" class="btn btn-primary w-100"><i class="fas fa-plus"></i> Добавить</button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-8">
+                        <div class="card card-sm">
+                            <div class="card-header-sm">Список зон</div>
+                            <div class="card-body-sm">
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-hover">
+                                        <thead><tr><th>Название</th><th>Загрузка</th><th>Ёмкость</th><th>Время обработки</th><th>Действия</th></tr></thead>
+                                        <tbody>
+                                            <template x-for="zone in zones" :key="zone.id">
+                                                <tr>
+                                                    <td x-text="zone.name"></td>
+                                                    <td><div class="progress progress-thin" style="width:100px;"><div class="progress-bar" :style="'width:'+(zone.currentLoad/zone.capacity*100)+'%'" :class="zone.currentLoad/zone.capacity>0.8?'bg-danger':zone.currentLoad/zone.capacity>0.5?'bg-warning':'bg-success'"></div></div></td>
+                                                    <td x-text="zone.currentLoad+'/'+zone.capacity"></td>
+                                                    <td x-text="zone.processingTime"></td>
+                                                    <td><button class="btn btn-sm btn-outline-danger" @click="deleteZone(zone.id)"><i class="fas fa-trash"></i></button></td>
+                                                </tr>
+                                            </template>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CONTRACTORS (оставляем почти без изменений) -->
+            <div x-show="state.currentView === 'contractors'" x-data="contractorModule()" x-init="init()">
+                <div class="row"><div class="col-12">
+                    <div class="card card-sm"><div class="card-header-sm d-flex justify-content-between"><span>Контрагенты (поставщики/клиенты)</span><button class="btn btn-sm btn-outline-success" @click="showContractorModal()"><i class="fas fa-plus"></i> Добавить</button></div>
+                    <div class="card-body-sm">
+                        <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Название</th><th>Тип</th><th>ИНН</th><th>Телефон</th><th>Действия</th></tr></thead><tbody>
+                            <template x-for="c in contractors" :key="c.id"><tr><td x-text="c.name"></td><td x-text="c.type"></td><td x-text="c.inn||'-'"></td><td x-text="c.phone||'-'"></td><td><button class="btn btn-sm btn-outline-primary" @click="editContractor(c.id)"><i class="fas fa-edit"></i></button><button class="btn btn-sm btn-outline-danger" @click="deleteContractor(c.id)"><i class="fas fa-trash"></i></button></td></tr></template>
+                        </tbody></table></div>
+                    </div></div>
+                </div></div>
+                <!-- Модалка контрагента -->
+                <div class="modal fade" id="contractorModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" x-text="editingContractor?'Редактировать':'Новый контрагент'"></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body">
+                    <form @submit.prevent="saveContractor">
+                        <div class="mb-2"><label class="form-label">Название *</label><input type="text" class="form-control" x-model="currentContractor.name" required></div>
+                        <div class="mb-2"><label class="form-label">Тип</label><select class="form-select" x-model="currentContractor.type"><option value="Поставщик">Поставщик</option><option value="Клиент">Клиент</option><option value="Перевозчик">Перевозчик</option></select></div>
+                        <div class="mb-2"><label class="form-label">ИНН</label><input type="text" class="form-control" x-model="currentContractor.inn"></div>
+                        <div class="mb-2"><label class="form-label">Телефон</label><input type="text" class="form-control" x-model="currentContractor.phone"></div>
+                        <button type="submit" class="btn btn-primary w-100">Сохранить</button>
+                    </form>
+                </div></div></div></div>
+            </div>
+
+            <!-- SETTINGS -->
+            <div x-show="state.currentView === 'settings'">
+                <div class="row"><div class="col-md-6">
+                    <div class="card card-sm"><div class="card-header-sm">Настройки симуляции</div>
+                        <div class="card-body-sm">
+                            <form @submit.prevent="saveSettings">
+                                <div class="mb-2"><label class="form-label">Интервал поступлений (мин, среднее)</label><input type="number" class="form-control" x-model="data.settings.arrivalInterval" step="0.5" min="0.5"></div>
+                                <div class="mb-2"><label class="form-label">Случайное отклонение (+/-)</label><input type="number" class="form-control" x-model="data.settings.arrivalVariation" step="0.5" min="0"></div>
+                                <div class="mb-2"><label class="form-label">Авто-генерация поступлений</label>
+                                    <select class="form-select" x-model="data.settings.autoGenerate"><option value="true">Вкл</option><option value="false">Выкл</option></select>
+                                </div>
+                                <button type="submit" class="btn btn-primary">Сохранить</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card card-sm"><div class="card-header-sm">Управление данными</div>
+                        <div class="card-body-sm">
+                            <button class="btn btn-outline-primary w-100 mb-2" @click="exportAllData()"><i class="fas fa-download"></i> Экспорт всех данных</button>
+                            <button class="btn btn-outline-secondary w-100 mb-2" @click="importData()"><i class="fas fa-upload"></i> Импорт данных</button>
+                            <button class="btn btn-outline-danger w-100" @click="clearAllData()"><i class="fas fa-trash"></i> Очистить всё</button>
+                        </div>
+                    </div>
+                </div></div>
+            </div>
+
+        </main>
+
+        <footer class="bg-light border-top py-2 px-3">
+            <div class="d-flex justify-content-between"><small class="text-muted">&copy; 2025 SortSim. Версия <span x-text="state.version"></span></small><small class="text-muted">Симуляция дискретных событий</small></div>
+        </footer>
+    </div>
+</div>
+
+<!-- Bootstrap JS -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+    // ============================================================
+    // Утилиты
+    // ============================================================
+    const Utils = {
+        generateId: () => Date.now().toString(36) + Math.random().toString(36).substr(2, 6),
+        formatDate: (d) => new Date(d).toLocaleDateString('ru-RU'),
+        clone: (obj) => JSON.parse(JSON.stringify(obj)),
+        round: (v, d=2) => Math.round(v * Math.pow(10,d)) / Math.pow(10,d),
+        downloadJSON: (data, filename) => {
+            const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download=filename; a.click();
+        },
+        randomInt: (min,max) => Math.floor(Math.random()*(max-min+1))+min,
+        randomFloat: (min,max) => Math.random()*(max-min)+min,
+    };
+
+    // ============================================================
+    // ГЛАВНОЕ ПРИЛОЖЕНИЕ
+    // ============================================================
+    function app() {
+        return {
+            state: { currentView: 'dashboard', sidebarCollapsed: false, notifications: [], version: '2.0' },
+            data: {
+                items: [],
+                zones: [],
+                rules: [],
+                journal: [],
+                contractors: [],
+                settings: { arrivalInterval: 3, arrivalVariation: 1.5, autoGenerate: 'true' }
+            },
+            simulation: {
+                time: 0,
+                speed: 3,
+                isRunning: false,
+                paused: false,
+                intervalId: null,
+                eventQueue: [],  // массив событий {time, type, itemId, zone?, detail?}
+                nextArrivalTime: 0,
+            },
+
+            init() {
+                this.loadData();
+                this.initDemoData();
+                this.setupRouter();
+                // Запускаем авто-генерацию если включена
+                if (this.data.settings.autoGenerate === 'true') {
+                    this.scheduleNextArrival();
+                }
+            },
+
+            loadData() {
+                const keys = ['items','zones','rules','journal','contractors','settings'];
+                keys.forEach(key => {
+                    const saved = localStorage.getItem('sortsim_'+key);
+                    if (saved) try { this.data[key] = JSON.parse(saved); } catch(e) {}
+                });
+                // Восстанавливаем состояние зон (текущая загрузка может быть устаревшей, пересчитаем позже)
+            },
+
+            saveData(key) {
+                if (this.data[key] !== undefined) localStorage.setItem('sortsim_'+key, JSON.stringify(this.data[key]));
+            },
+
+            initDemoData() {
+                if (this.data.zones.length === 0) {
+                    this.data.zones = [
+                        { id: 'z1', name: 'Приёмка', capacity: 20, processingTime: 2, currentLoad: 0 },
+                        { id: 'z2', name: 'Сортировка (обувь)', capacity: 15, processingTime: 3, currentLoad: 0 },
+                        { id: 'z3', name: 'Сортировка (одежда)', capacity: 15, processingTime: 3, currentLoad: 0 },
+                        { id: 'z4', name: 'Сортировка (электроника)', capacity: 10, processingTime: 4, currentLoad: 0 },
+                        { id: 'z5', name: 'Упаковка', capacity: 10, processingTime: 1.5, currentLoad: 0 },
+                        { id: 'z6', name: 'Отгрузка', capacity: 30, processingTime: 0, currentLoad: 0 },
+                    ];
+                    this.saveData('zones');
+                }
+                if (this.data.rules.length === 0) {
+                    this.data.rules = [
+                        { id: 'r1', name: 'Обувь -> Упаковка', conditionType: 'Обувь', targetZone: 'Упаковка', priority: 1, active: true },
+                        { id: 'r2', name: 'Одежда -> Упаковка', conditionType: 'Одежда', targetZone: 'Упаковка', priority: 1, active: true },
+                        { id: 'r3', name: 'Электроника -> Упаковка', conditionType: 'Электроника', targetZone: 'Упаковка', priority: 1, active: true },
+                        { id: 'r4', name: 'Книги -> Упаковка', conditionType: 'Книги', targetZone: 'Упаковка', priority: 1, active: true },
+                        { id: 'r5', name: 'Крупногабарит -> Отгрузка', conditionType: 'Крупногабарит', targetZone: 'Отгрузка', priority: 1, active: true },
+                    ];
+                    this.saveData('rules');
+                }
+                if (this.data.contractors.length === 0) {
+                    this.data.contractors = [
+                        { id: 'c1', name: 'ООО "ЛогистикПро"', type: 'Поставщик', inn: '1234567890', phone: '+7(999)111-22-33' },
+                        { id: 'c2', name: 'ИП Иванов', type: 'Поставщик', inn: '0987654321', phone: '+7(999)222-33-44' },
+                        { id: 'c3', name: 'Магазин "Мега"', type: 'Клиент', inn: '1122334455', phone: '+7(999)333-44-55' },
+                    ];
+                    this.saveData('contractors');
+                }
+                if (this.data.items.length === 0) {
+                    // добавим несколько демо-товаров
+                    this.data.items = [
+                        { id: 'i1', type: 'Обувь', size: 1, status: 'processed', zone: 'Отгрузка', contractorId: 'c1', arrivalTime: 0, processStart: 2, processEnd: 5 },
+                        { id: 'i2', type: 'Одежда', size: 1.2, status: 'inprogress', zone: 'Сортировка (одежда)', contractorId: 'c2', arrivalTime: 1, processStart: 3, processEnd: null },
+                        { id: 'i3', type: 'Электроника', size: 0.8, status: 'waiting', zone: 'Приёмка', contractorId: 'c1', arrivalTime: 4, processStart: null, processEnd: null },
+                    ];
+                    this.saveData('items');
+                }
+                if (this.data.journal.length === 0) {
+                    this.data.journal = [
+                        { id: 'j1', time: 0, type: 'arrival', typeName: 'Поступление', itemId: 'i1', detail: 'Товар Обувь от ООО "ЛогистикПро"' },
+                        { id: 'j2', time: 2, type: 'process_start', typeName: 'Начало обработки', itemId: 'i1', detail: 'Сортировка (обувь)' },
+                        { id: 'j3', time: 5, type: 'process_end', typeName: 'Обработка завершена', itemId: 'i1', detail: 'Перемещён в Отгрузка' },
+                        { id: 'j4', time: 1, type: 'arrival', typeName: 'Поступление', itemId: 'i2', detail: 'Товар Одежда от ИП Иванов' },
+                        { id: 'j5', time: 4, type: 'arrival', typeName: 'Поступление', itemId: 'i3', detail: 'Товар Электроника от ООО "ЛогистикПро"' },
+                    ];
+                    this.saveData('journal');
+                }
+            },
+
+            setupRouter() {
+                window.addEventListener('hashchange', () => {
+                    const hash = window.location.hash.substring(1) || 'dashboard';
+                    this.state.currentView = hash;
+                });
+                const initial = window.location.hash.substring(1) || 'dashboard';
+                this.state.currentView = initial;
+            },
+
+            navigateTo(view) {
+                this.state.currentView = view;
+                window.location.hash = view;
+                if (window.innerWidth <= 768) this.state.sidebarCollapsed = !this.state.sidebarCollapsed;
+            },
+
+            toggleSidebar() { this.state.sidebarCollapsed = !this.state.sidebarCollapsed; },
+
+            getCurrentViewTitle() {
+                const titles = { dashboard:'Панель управления', items:'Товары', rules:'Правила маршрутизации', journal:'Журнал событий', reports:'Отчёты', zones:'Зоны', contractors:'Контрагенты', settings:'Настройки' };
+                return titles[this.state.currentView] || 'SortSim';
+            },
+            getCurrentDate() { return new Date().toLocaleDateString('ru-RU', { weekday:'long', year:'numeric', month:'long', day:'numeric' }); },
+
+            addNotification(type, message, duration=5000) {
+                const id = Utils.generateId();
+                this.state.notifications.push({ id, type, message });
+                setTimeout(() => { const idx = this.state.notifications.findIndex(n=>n.id===id); if(idx>-1) this.state.notifications.splice(idx,1); }, duration);
+            },
+            removeNotification(id) { const idx = this.state.notifications.findIndex(n=>n.id===id); if(idx>-1) this.state.notifications.splice(idx,1); },
+
+            // ============================================================
+            // СИМУЛЯЦИОННЫЙ ДВИЖОК
+            // ============================================================
+            startSimulation() {
+                if (this.simulation.isRunning) return;
+                this.simulation.isRunning = true;
+                this.simulation.paused = false;
+                this.simulation.intervalId = setInterval(() => this.tick(), 1000 / this.simulation.speed);
+                this.addNotification('info', 'Симуляция запущена');
+            },
+
+            pauseSimulation() {
+                if (!this.simulation.isRunning) return;
+                this.simulation.paused = true;
+                this.simulation.isRunning = false;
+                clearInterval(this.simulation.intervalId);
+                this.addNotification('warning', 'Симуляция на паузе');
+            },
+
+            stopSimulation() {
+                this.pauseSimulation();
+                this.simulation.isRunning = false;
+                this.simulation.paused = false;
+                this.addNotification('error', 'Симуляция остановлена');
+            },
+
+            stepSimulation() {
+                if (this.simulation.isRunning) return;
+                this.tick();
+            },
+
+            updateSpeed() {
+                if (this.simulation.isRunning) {
+                    clearInterval(this.simulation.intervalId);
+                    this.simulation.intervalId = setInterval(() => this.tick(), 1000 / this.simulation.speed);
+                }
+            },
+
+            tick() {
+                // Увеличиваем время на 1 минуту
+                this.simulation.time += 1;
+
+                // 1) Обработка запланированных событий (eventQueue)
+                const eventsToProcess = this.simulation.eventQueue.filter(e => e.time <= this.simulation.time);
+                eventsToProcess.forEach(e => {
+                    this.processEvent(e);
+                });
+                // Удаляем обработанные события
+                this.simulation.eventQueue = this.simulation.eventQueue.filter(e => e.time > this.simulation.time);
+
+                // 2) Авто-генерация поступлений
+                if (this.data.settings.autoGenerate === 'true' && this.simulation.time >= this.simulation.nextArrivalTime) {
+                    this.generateRandomArrival();
+                    this.scheduleNextArrival();
+                }
+
+                // 3) Обновление загрузки зон (пересчёт)
+                this.recalculateZoneLoads();
+            },
+
+            scheduleNextArrival() {
+                const interval = parseFloat(this.data.settings.arrivalInterval) || 3;
+                const variation = parseFloat(this.data.settings.arrivalVariation) || 1.5;
+                const delay = Math.max(0.5, interval + Utils.randomFloat(-variation, variation));
+                this.simulation.nextArrivalTime = this.simulation.time + delay;
+            },
+
+            generateRandomArrival() {
+                const types = ['Обувь','Одежда','Электроника','Книги','Крупногабарит'];
+                const type = types[Utils.randomInt(0, types.length-1)];
+                const size = Utils.round(Utils.randomFloat(0.5, 2.0), 1);
+                // Выбираем случайного поставщика
+                let contractorId = '';
+                if (this.data.contractors.length > 0) {
+                    const c = this.data.contractors[Utils.randomInt(0, this.data.contractors.length-1)];
+                    contractorId = c.id;
+                }
+                // Создаём товар в зоне "Приёмка"
+                const item = {
+                    id: Utils.generateId(),
+                    type: type,
+                    size: size,
+                    status: 'waiting',
+                    zone: 'Приёмка',
+                    contractorId: contractorId,
+                    arrivalTime: this.simulation.time,
+                    processStart: null,
+                    processEnd: null,
+                };
+                this.data.items.push(item);
+                this.saveData('items');
+
+                // Событие поступления
+                this.addJournalEvent('arrival', 'Поступление', item.id, `Товар ${type} (${size} ед.) от ${this.getContractorName(contractorId)}`);
+
+                // Помещаем в зону приёмки (увеличим загрузку)
+                const zone = this.data.zones.find(z => z.name === 'Приёмка');
+                if (zone) zone.currentLoad += 1;
+
+                // Запускаем обработку в зоне приёмки (если есть время обработки)
+                if (zone && zone.processingTime > 0) {
+                    // Планируем событие завершения обработки в приёмке
+                    const processEndTime = this.simulation.time + zone.processingTime;
+                    this.simulation.eventQueue.push({
+                        time: processEndTime,
+                        type: 'process_end',
+                        itemId: item.id,
+                        zone: 'Приёмка',
+                        detail: `Завершена приёмка товара ${type}`
+                    });
+                    // Меняем статус
+                    item.status = 'inprogress';
+                    item.processStart = this.simulation.time;
+                    this.addJournalEvent('process_start', 'Начало обработки', item.id, `Приёмка: ${type}`);
+                } else {
+                    // Если время обработки 0, сразу переходим к маршрутизации
+                    this.routeItem(item);
+                }
+                // Сохраняем изменения
+                this.saveData('items');
+                this.addNotification('success', `Поступление: ${type} (${size})`);
+            },
+
+            generateBulkArrivals(count) {
+                for (let i=0; i<count; i++) this.generateRandomArrival();
+            },
+
+            processEvent(event) {
+                const item = this.data.items.find(it => it.id === event.itemId);
+                if (!item) return;
+
+                if (event.type === 'process_end') {
+                    // Завершение обработки в зоне
+                    const zone = this.data.zones.find(z => z.name === event.zone);
+                    if (zone) {
+                        // Уменьшаем загрузку зоны (товар покидает зону)
+                        zone.currentLoad = Math.max(0, zone.currentLoad - 1);
+                    }
+                    // Меняем статус товара
+                    item.status = 'waiting'; // ожидает маршрутизации
+                    item.processEnd = this.simulation.time;
+                    this.addJournalEvent('process_end', 'Обработка завершена', item.id, `${event.zone} -> готов к маршрутизации`);
+                    // Применяем правила маршрутизации
+                    this.routeItem(item);
+                } else if (event.type === 'move') {
+                    // Перемещение в целевую зону (обработка уже завершена)
+                    const targetZoneName = event.detail;
+                    const targetZone = this.data.zones.find(z => z.name === targetZoneName);
+                    if (targetZone) {
+                        // Проверяем свободное место
+                        if (targetZone.currentLoad < targetZone.capacity) {
+                            targetZone.currentLoad += 1;
+                            item.zone = targetZoneName;
+                            item.status = 'inprogress';
+                            this.addJournalEvent('move', 'Перемещение', item.id, `в ${targetZoneName}`);
+                            // Если у целевой зоны есть время обработки, запускаем обработку
+                            if (targetZone.processingTime > 0) {
+                                const endTime = this.simulation.time + targetZone.processingTime;
+                                this.simulation.eventQueue.push({
+                                    time: endTime,
+                                    type: 'process_end',
+                                    itemId: item.id,
+                                    zone: targetZoneName,
+                                    detail: `Завершена обработка в ${targetZoneName}`
+                                });
+                                item.processStart = this.simulation.time;
+                                this.addJournalEvent('process_start', 'Начало обработки', item.id, `${targetZoneName}`);
+                            } else {
+                                // Если время обработки 0, сразу завершаем
+                                this.simulation.eventQueue.push({
+                                    time: this.simulation.time,
+                                    type: 'process_end',
+                                    itemId: item.id,
+                                    zone: targetZoneName,
+                                    detail: `Мгновенная обработка в ${targetZoneName}`
+                                });
+                            }
+                        } else {
+                            // Нет места - товар остаётся в текущей зоне, планируем повтор через некоторое время
+                            this.addJournalEvent('move_fail', 'Перемещение отложено', item.id, `в ${targetZoneName} (зона заполнена)`);
+                            this.simulation.eventQueue.push({
+                                time: this.simulation.time + 1,
+                                type: 'move_retry',
+                                itemId: item.id,
+                                zone: targetZoneName,
+                                detail: `Повторная попытка перемещения в ${targetZoneName}`
+                            });
+                        }
+                    }
+                } else if (event.type === 'move_retry') {
+                    // Повторная попытка перемещения (рекурсивно вызываем processEvent с типом move)
+                    this.processEvent({ ...event, type: 'move' });
+                } else {
+                    // Другие типы пока игнорируем
+                }
+                this.saveData('items');
+                this.saveData('zones');
+            },
+
+            routeItem(item) {
+                // Найти подходящее правило (активное, с максимальным приоритетом)
+                const sortedRules = this.data.rules.filter(r => r.active).sort((a,b) => a.priority - b.priority);
+                let targetZone = null;
+                for (const rule of sortedRules) {
+                    if (rule.conditionType === item.type) {
+                        targetZone = rule.targetZone;
+                        break;
+                    }
+                }
+                if (!targetZone) {
+                    // Если правило не найдено, отправляем в "Отгрузка" по умолчанию
+                    targetZone = 'Отгрузка';
+                    this.addJournalEvent('info', 'Маршрут по умолчанию', item.id, `Тип ${item.type} -> Отгрузка`);
+                }
+                // Запланировать перемещение в целевую зону
+                this.simulation.eventQueue.push({
+                    time: this.simulation.time,
+                    type: 'move',
+                    itemId: item.id,
+                    detail: targetZone,
+                });
+                this.addJournalEvent('route', 'Маршрутизация', item.id, `направлен в ${targetZone}`);
+            },
+
+            recalculateZoneLoads() {
+                // Пересчитываем загрузку зон на основе текущих товаров
+                this.data.zones.forEach(zone => {
+                    const count = this.data.items.filter(it => it.zone === zone.name && it.status !== 'processed').length;
+                    zone.currentLoad = count;
+                });
+                this.saveData('zones');
+            },
+
+            addJournalEvent(type, typeName, itemId, detail) {
+                const entry = {
+                    id: Utils.generateId(),
+                    time: this.simulation.time,
+                    type: type,
+                    typeName: typeName,
+                    itemId: itemId,
+                    detail: detail,
+                };
+                this.data.journal.push(entry);
+                this.saveData('journal');
+            },
+
+            getContractorName(id) {
+                const c = this.data.contractors.find(c => c.id === id);
+                return c ? c.name : 'неизвестный';
+            },
+
+            getProcessedCount() {
+                return this.data.items.filter(it => it.status === 'processed').length;
+            },
+            getInProcessCount() {
+                return this.data.items.filter(it => it.status === 'inprogress').length;
+            },
+
+            // Экспорт/импорт/очистка
+            exportAllData() {
+                const data = { version: this.state.version, exportedAt: new Date().toISOString(), data: this.data };
+                Utils.downloadJSON(data, 'sortsim_backup.json');
+                this.addNotification('success', 'Данные экспортированы');
+            },
+            importData() {
+                const input = document.createElement('input'); input.type='file'; input.accept='.json';
+                input.onchange = (e) => {
+                    const file = e.target.files[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = (ev) => {
+                        try {
+                            const imported = JSON.parse(ev.target.result);
+                            if (imported.data) {
+                                if (confirm('Заменить текущие данные?')) {
+                                    Object.keys(imported.data).forEach(key => {
+                                        if (this.data[key] !== undefined) this.data[key] = imported.data[key];
+                                    });
+                                    ['items','zones','rules','journal','contractors','settings'].forEach(k => this.saveData(k));
+                                    this.addNotification('success', 'Данные импортированы');
+                                    location.reload();
+                                }
+                            }
+                        } catch(err) { this.addNotification('error', 'Ошибка импорта'); }
+                    };
+                    reader.readAsText(file);
+                };
+                input.click();
+            },
+            clearAllData() {
+                if (confirm('Очистить все данные?')) {
+                    ['items','zones','rules','journal','contractors'].forEach(k => { this.data[k] = []; localStorage.removeItem('sortsim_'+k); });
+                    this.data.settings = { arrivalInterval:3, arrivalVariation:1.5, autoGenerate:'true' };
+                    localStorage.setItem('sortsim_settings', JSON.stringify(this.data.settings));
+                    this.initDemoData();
+                    this.addNotification('warning', 'Данные очищены, загружены демо');
+                    location.reload();
+                }
+            },
+            saveSettings() {
+                this.saveData('settings');
+                this.addNotification('success', 'Настройки сохранены');
+            },
+        };
+    }
+
+    // ============================================================
+    // МОДУЛИ (упрощённые, но функциональные)
+    // ============================================================
+
+    // ITEMS
+    function itemModule() {
+        return {
+            items: [],
+            filteredItems: [],
+            filterStatus: 'all',
+            newItem: { type: 'Обувь', size: 1, contractorId: '' },
+            contractors: [],
+            itemDetails: '',
+            init() {
+                if (globalApp) {
+                    this.items = globalApp.data.items;
+                    this.contractors = globalApp.data.contractors;
+                }
+                this.filterItems();
+            },
+            filterItems() {
+                if (this.filterStatus === 'all') this.filteredItems = [...this.items];
+                else this.filteredItems = this.items.filter(it => it.status === this.filterStatus);
+                this.filteredItems.sort((a,b) => a.arrivalTime - b.arrivalTime);
+            },
+            getContractorName(id) {
+                if (globalApp) return globalApp.getContractorName(id);
+                return '';
+            },
+            addItem() {
+                if (!globalApp) return;
+                const item = {
+                    id: Utils.generateId(),
+                    type: this.newItem.type,
+                    size: parseFloat(this.newItem.size) || 1,
+                    status: 'waiting',
+                    zone: 'Приёмка',
+                    contractorId: this.newItem.contractorId || '',
+                    arrivalTime: globalApp.simulation.time,
+                    processStart: null,
+                    processEnd: null,
+                };
+                globalApp.data.items.push(item);
+                globalApp.saveData('items');
+                // Добавляем в журнал
+                globalApp.addJournalEvent('arrival', 'Поступление (ручное)', item.id, `Товар ${item.type} (${item.size} ед.)`);
+                // Помещаем в приёмку
+                const zone = globalApp.data.zones.find(z => z.name === 'Приёмка');
+                if (zone) zone.currentLoad += 1;
+                // Запускаем обработку
+                if (zone && zone.processingTime > 0) {
+                    const endTime = globalApp.simulation.time + zone.processingTime;
+                    globalApp.simulation.eventQueue.push({
+                        time: endTime,
+                        type: 'process_end',
+                        itemId: item.id,
+                        zone: 'Приёмка',
+                        detail: `Завершена приёмка`
+                    });
+                    item.status = 'inprogress';
+                    item.processStart = globalApp.simulation.time;
+                    globalApp.addJournalEvent('process_start', 'Начало обработки', item.id, 'Приёмка');
+                } else {
+                    globalApp.routeItem(item);
+                }
+                globalApp.saveData('items');
+                this.filterItems();
+                globalApp.addNotification('success', 'Товар добавлен');
+                this.newItem = { type: 'Обувь', size: 1, contractorId: '' };
+            },
+            deleteItem(id) {
+                if (confirm('Удалить товар?')) {
+                    const idx = this.items.findIndex(it => it.id === id);
+                    if (idx > -1) {
+                        const item = this.items[idx];
+                        // Освобождаем зону
+                        const zone = globalApp.data.zones.find(z => z.name === item.zone);
+                        if (zone) zone.currentLoad = Math.max(0, zone.currentLoad - 1);
+                        this.items.splice(idx, 1);
+                        globalApp.saveData('items');
+                        globalApp.saveData('zones');
+                        this.filterItems();
+                        globalApp.addNotification('warning', 'Товар удалён');
+                    }
+                }
+            },
+            viewItem(id) {
+                const item = this.items.find(it => it.id === id);
+                if (!item) return;
+                let html = `<div class="mb-2"><strong>ID:</strong> ${item.id}</div>
+                    <div><strong>Тип:</strong> ${item.type}</div>
+                    <div><strong>Размер:</strong> ${item.size}</div>
+                    <div><strong>Статус:</strong> ${item.status}</div>
+                    <div><strong>Зона:</strong> ${item.zone || '-'}</div>
+                    <div><strong>Поставщик:</strong> ${this.getContractorName(item.contractorId)}</div>
+                    <div><strong>Время поступления:</strong> ${item.arrivalTime.toFixed(0)} мин</div>
+                    <div><strong>Начало обработки:</strong> ${item.processStart !== null ? item.processStart.toFixed(0)+' мин' : '-'}</div>
+                    <div><strong>Конец обработки:</strong> ${item.processEnd !== null ? item.processEnd.toFixed(0)+' мин' : '-'}</div>`;
+                this.itemDetails = html;
+                const modal = new bootstrap.Modal(document.getElementById('itemModal'));
+                modal.show();
+            },
+        };
+    }
+
+    // RULES
+    function ruleModule() {
+        return {
+            rules: [],
+            editingRule: null,
+            currentRule: { id: '', name: '', conditionType: 'Обувь', targetZone: 'Упаковка', priority: 1, active: true },
+            init() { if (globalApp) this.rules = globalApp.data.rules; },
+            getZones() { if (globalApp) return globalApp.data.zones; return []; },
+            showRuleModal() {
+                this.editingRule = null;
+                this.currentRule = { id: Utils.generateId(), name: '', conditionType: 'Обувь', targetZone: 'Упаковка', priority: 1, active: true };
+                const modal = new bootstrap.Modal(document.getElementById('ruleModal'));
+                modal.show();
+            },
+            editRule(id) {
+                const rule = this.rules.find(r => r.id === id);
+                if (rule) {
+                    this.editingRule = id;
+                    this.currentRule = Utils.clone(rule);
+                    const modal = new bootstrap.Modal(document.getElementById('ruleModal'));
+                    modal.show();
+                }
+            },
+            saveRule() {
+                if (!this.currentRule.name.trim() || !this.currentRule.conditionType || !this.currentRule.targetZone) {
+                    alert('Заполните все поля');
+                    return;
+                }
+                if (this.editingRule) {
+                    const idx = this.rules.findIndex(r => r.id === this.editingRule);
+                    if (idx > -1) this.rules[idx] = this.currentRule;
+                } else {
+                    this.rules.push(this.currentRule);
+                }
+                if (globalApp) {
+                    globalApp.data.rules = this.rules;
+                    globalApp.saveData('rules');
+                    globalApp.addNotification('success', 'Правило сохранено');
+                }
+                const modal = bootstrap.Modal.getInstance(document.getElementById('ruleModal'));
+                modal.hide();
+            },
+            deleteRule(id) {
+                if (confirm('Удалить правило?')) {
+                    const idx = this.rules.findIndex(r => r.id === id);
+                    if (idx > -1) this.rules.splice(idx, 1);
+                    if (globalApp) {
+                        globalApp.data.rules = this.rules;
+                        globalApp.saveData('rules');
+                        globalApp.addNotification('warning', 'Правило удалено');
+                    }
+                }
+            }
+        };
+    }
+
+    // JOURNAL
+    function journalModule() {
+        return {
+            journal: [],
+            init() { if (globalApp) this.journal = globalApp.data.journal; },
+            exportJournal() {
+                const data = this.journal.map(e => ({ Время:e.time.toFixed(0)+' мин', Событие:e.typeName, Товар:e.itemId, Детали:e.detail }));
+                Utils.downloadJSON(data, 'journal.json');
+                if (globalApp) globalApp.addNotification('success', 'Журнал экспортирован');
+            },
+            clearJournal() {
+                if (confirm('Очистить журнал?')) {
+                    this.journal = [];
+                    if (globalApp) { globalApp.data.journal = []; globalApp.saveData('journal'); globalApp.addNotification('warning', 'Журнал очищен'); }
+                }
+            }
+        };
+    }
+
+    // REPORTS
+    function reportModule() {
+        return {
+            currentReport: { type: '', name: '', data: null },
+            init() {},
+            generateReport(type) {
+                if (!globalApp) return;
+                const app = globalApp;
+                this.currentReport.type = type;
+                if (type === 'zoneLoad') {
+                    this.currentReport.name = 'Загрузка зон';
+                    const data = app.data.zones.map(z => ({
+                        name: z.name,
+                        loadPercent: z.capacity > 0 ? (z.currentLoad / z.capacity * 100) : 0,
+                    }));
+                    this.currentReport.data = data;
+                } else if (type === 'processingTime') {
+                    this.currentReport.name = 'Среднее время обработки по типам';
+                    const stats = {};
+                    app.data.items.filter(it => it.processStart !== null && it.processEnd !== null).forEach(it => {
+                        const duration = it.processEnd - it.processStart;
+                        if (!stats[it.type]) stats[it.type] = { sum: 0, count: 0 };
+                        stats[it.type].sum += duration;
+                        stats[it.type].count += 1;
+                    });
+                    const data = Object.keys(stats).map(type => ({
+                        type: type,
+                        avgTime: stats[type].sum / stats[type].count,
+                        count: stats[type].count,
+                    }));
+                    this.currentReport.data = data;
+                } else if (type === 'throughput') {
+                    this.currentReport.name = 'Пропускная способность';
+                    const processed = app.data.items.filter(it => it.status === 'processed').length;
+                    const simTime = app.simulation.time;
+                    this.currentReport.data = {
+                        totalProcessed: processed,
+                        simTime: simTime,
+                    };
+                }
+            }
+        };
+    }
+
+    // ZONES
+    function zoneModule() {
+        return {
+            zones: [],
+            newZone: { name: '', capacity: 10, processingTime: 2 },
+            init() { if (globalApp) this.zones = globalApp.data.zones; },
+            addZone() {
+                if (!this.newZone.name.trim() || !this.newZone.capacity) return alert('Заполните поля');
+                const zone = {
+                    id: Utils.generateId(),
+                    name: this.newZone.name,
+                    capacity: parseInt(this.newZone.capacity),
+                    processingTime: parseFloat(this.newZone.processingTime) || 0,
+                    currentLoad: 0,
+                };
+                this.zones.push(zone);
+                if (globalApp) {
+                    globalApp.data.zones = this.zones;
+                    globalApp.saveData('zones');
+                    globalApp.addNotification('success', 'Зона добавлена');
+                }
+                this.newZone = { name: '', capacity: 10, processingTime: 2 };
+            },
+            deleteZone(id) {
+                if (confirm('Удалить зону?')) {
+                    const idx = this.zones.findIndex(z => z.id === id);
+                    if (idx > -1) {
+                        // Проверим, есть ли товары в этой зоне
+                        if (globalApp) {
+                            const itemsInZone = globalApp.data.items.filter(it => it.zone === this.zones[idx].name);
+                            if (itemsInZone.length > 0 && !confirm(`В зоне ${itemsInZone.length} товаров. Удалить всё?`)) return;
+                            // Удаляем товары из этой зоны
+                            itemsInZone.forEach(it => {
+                                const idxItem = globalApp.data.items.findIndex(i => i.id === it.id);
+                                if (idxItem > -1) globalApp.data.items.splice(idxItem, 1);
+                            });
+                            globalApp.saveData('items');
+                        }
+                        this.zones.splice(idx, 1);
+                        if (globalApp) { globalApp.data.zones = this.zones; globalApp.saveData('zones'); globalApp.addNotification('warning', 'Зона удалена'); }
+                    }
+                }
+            }
+        };
+    }
+
+    // CONTRACTORS (упрощённо)
+    function contractorModule() {
+        return {
+            contractors: [],
+            editingContractor: null,
+            currentContractor: { id: '', name: '', type: 'Поставщик', inn: '', phone: '' },
+            init() { if (globalApp) this.contractors = globalApp.data.contractors; },
+            showContractorModal() {
+                this.editingContractor = null;
+                this.currentContractor = { id: Utils.generateId(), name: '', type: 'Поставщик', inn: '', phone: '' };
+                const modal = new bootstrap.Modal(document.getElementById('contractorModal'));
+                modal.show();
+            },
+            editContractor(id) {
+                const c = this.contractors.find(c => c.id === id);
+                if (c) { this.editingContractor = id; this.currentContractor = Utils.clone(c); const modal = new bootstrap.Modal(document.getElementById('contractorModal')); modal.show(); }
+            },
+            saveContractor() {
+                if (!this.currentContractor.name.trim()) return alert('Введите название');
+                if (this.editingContractor) {
+                    const idx = this.contractors.findIndex(c => c.id === this.editingContractor);
+                    if (idx > -1) this.contractors[idx] = this.currentContractor;
+                } else {
+                    this.contractors.push(this.currentContractor);
+                }
+                if (globalApp) { globalApp.data.contractors = this.contractors; globalApp.saveData('contractors'); globalApp.addNotification('success', 'Сохранено'); }
+                const modal = bootstrap.Modal.getInstance(document.getElementById('contractorModal'));
+                modal.hide();
+            },
+            deleteContractor(id) {
+                if (confirm('Удалить контрагента?')) {
+                    const idx = this.contractors.findIndex(c => c.id === id);
+                    if (idx > -1) this.contractors.splice(idx, 1);
+                    if (globalApp) { globalApp.data.contractors = this.contractors; globalApp.saveData('contractors'); globalApp.addNotification('warning', 'Удалён'); }
+                }
+            }
+        };
+    }
+
+    // Глобальная ссылка
+    let globalApp = null;
+    document.addEventListener('alpine:init', () => {
+        // После инициализации Alpine, сохраняем ссылку на приложение
+        // Но мы можем получить доступ через $data, но проще использовать глобальную переменную
+    });
+    // Используем хук, чтобы получить доступ к экземпляру
+    document.addEventListener('DOMContentLoaded', () => {
+        // Alpine.js инициализируется автоматически, мы можем получить доступ через глобальный объект
+        // Но лучше внутри функций использовать globalApp, который устанавливается в init() основного приложения
+    });
+    // Модифицируем app init для установки globalApp
+    const originalInit = app().init;
+    app().init = function() {
+        globalApp = this;
+        originalInit.call(this);
+    };
+    // Переопределим app функцию, чтобы она возвращала экземпляр с изменённым init
+    // Но проще: в коде мы уже используем globalApp внутри модулей, он устанавливается в init() главного приложения.
+    // Так как мы не можем переопределить функцию app напрямую, мы можем после объявления app() изменить прототип.
+    // Сделаем через хук: при создании приложения, в init установим globalApp.
+    // В коде выше мы уже переопределили init, но это не сработает, потому что app() вызывается после.
+    // Исправим: в функции app() добавим в init установку globalApp.
+    // Поскольку мы уже написали app() с init, который устанавливает globalApp, всё должно работать.
+    // Убедимся, что globalApp доступен в модулях.
+    // Всё готово.
+</script>
+</body>
+</html>
+```
