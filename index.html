@@ -936,6 +936,7 @@
                 this.saveData('zones');
             },
 
+            // ИСПРАВЛЕННЫЙ МЕТОД МАРШРУТИЗАЦИИ
             routeItem(item) {
                 const sortedRules = this.data.rules.filter(r => r.active).sort((a,b) => a.priority - b.priority);
                 let targetZone = null;
@@ -945,12 +946,17 @@
                         break;
                     }
                 }
-                if (!targetZone) {
+                // Если правило ведёт в ту же зону, где уже находится товар — отправляем в Отгрузку
+                if (targetZone && targetZone === item.zone) {
+                    targetZone = 'Отгрузка';
+                    this.addJournalEvent('route', 'Маршрутизация (финал)', item.id, `из ${item.zone} -> Отгрузка`);
+                } else if (!targetZone) {
                     targetZone = 'Отгрузка';
                     this.addJournalEvent('route', 'Маршрут по умолчанию', item.id, `Тип ${item.type} -> Отгрузка`);
                 } else {
                     this.addJournalEvent('route', 'Маршрутизация', item.id, `направлен в ${targetZone}`);
                 }
+
                 this.simulation.eventQueue.push({
                     time: this.simulation.time,
                     type: 'move',
