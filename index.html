@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="ru" class="h-100">
 <head>
@@ -14,15 +13,7 @@
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.0/dist/cdn.min.js"></script>
 
     <style>
-        :root {
-            --primary-color: #2c3e50;
-            --secondary-color: #3498db;
-            --success-color: #27ae60;
-            --danger-color: #e74c3c;
-            --warning-color: #f39c12;
-            --light-bg: #f8f9fa;
-            --border-color: #dee2e6;
-        }
+        :root { --primary-color: #2c3e50; --secondary-color: #3498db; --success-color: #27ae60; --danger-color: #e74c3c; --warning-color: #f39c12; --light-bg: #f8f9fa; --border-color: #dee2e6; }
         body { font-family: 'Inter', sans-serif; font-size: 0.875rem; line-height: 1.5; background-color: #f5f7fa; height: 100%; }
         .mono-font { font-family: 'Roboto Mono', monospace; font-size: 0.8125rem; }
         .compact-form .form-control, .compact-form .form-select { padding: 0.25rem 0.5rem; font-size: 0.8125rem; height: calc(1.5em + 0.5rem + 2px); }
@@ -48,9 +39,12 @@
         .event-log { max-height: 400px; overflow-y: auto; font-size: 0.8rem; }
         .event-log .event-time { font-weight: 600; color: var(--secondary-color); }
         .event-log .event-type-arrival { color: var(--success-color); }
-        .event-log .event-type-process { color: var(--warning-color); }
-        .event-log .event-type-move { color: var(--info-color); }
-        .event-log .event-type-ship { color: var(--primary-color); }
+        .event-log .event-type-process_start { color: var(--warning-color); }
+        .event-log .event-type-process_end { color: var(--info-color); }
+        .event-log .event-type-move { color: #6f42c1; }
+        .event-log .event-type-route { color: #0dcaf0; }
+        .event-log .event-type-move_fail { color: var(--danger-color); }
+        .event-log .event-type-move_retry { color: #fd7e14; }
 
         @media (max-width: 768px) {
             .sidebar { position: fixed; left: -220px; z-index: 1050; height: 100vh; transition: left 0.3s; }
@@ -191,7 +185,7 @@
                         <div class="card card-sm">
                             <div class="card-header-sm d-flex justify-content-between align-items-center">
                                 <span>Управление симуляцией</span>
-                                <span class="badge bg-secondary" x-text="simulation.isRunning ? 'Запущена' : 'Остановлена'"></span>
+                                <span class="badge bg-secondary" x-text="simulation.isRunning ? 'Запущена' : (simulation.paused ? 'На паузе' : 'Остановлена')"></span>
                             </div>
                             <div class="card-body-sm">
                                 <div class="d-flex flex-wrap gap-2 sim-controls">
@@ -513,7 +507,7 @@
                 </div>
             </div>
 
-            <!-- CONTRACTORS (оставляем почти без изменений) -->
+            <!-- CONTRACTORS -->
             <div x-show="state.currentView === 'contractors'" x-data="contractorModule()" x-init="init()">
                 <div class="row"><div class="col-12">
                     <div class="card card-sm"><div class="card-header-sm d-flex justify-content-between"><span>Контрагенты (поставщики/клиенты)</span><button class="btn btn-sm btn-outline-success" @click="showContractorModal()"><i class="fas fa-plus"></i> Добавить</button></div>
@@ -595,7 +589,7 @@
     // ============================================================
     function app() {
         return {
-            state: { currentView: 'dashboard', sidebarCollapsed: false, notifications: [], version: '2.0' },
+            state: { currentView: 'dashboard', sidebarCollapsed: false, notifications: [], version: '2.1' },
             data: {
                 items: [],
                 zones: [],
@@ -615,10 +609,10 @@
             },
 
             init() {
+                globalApp = this;
                 this.loadData();
                 this.initDemoData();
                 this.setupRouter();
-                // Запускаем авто-генерацию если включена
                 if (this.data.settings.autoGenerate === 'true') {
                     this.scheduleNextArrival();
                 }
@@ -630,7 +624,6 @@
                     const saved = localStorage.getItem('sortsim_'+key);
                     if (saved) try { this.data[key] = JSON.parse(saved); } catch(e) {}
                 });
-                // Восстанавливаем состояние зон (текущая загрузка может быть устаревшей, пересчитаем позже)
             },
 
             saveData(key) {
@@ -668,7 +661,6 @@
                     this.saveData('contractors');
                 }
                 if (this.data.items.length === 0) {
-                    // добавим несколько демо-товаров
                     this.data.items = [
                         { id: 'i1', type: 'Обувь', size: 1, status: 'processed', zone: 'Отгрузка', contractorId: 'c1', arrivalTime: 0, processStart: 2, processEnd: 5 },
                         { id: 'i2', type: 'Одежда', size: 1.2, status: 'inprogress', zone: 'Сортировка (одежда)', contractorId: 'c2', arrivalTime: 1, processStart: 3, processEnd: null },
@@ -686,6 +678,8 @@
                     ];
                     this.saveData('journal');
                 }
+                // пересчёт загрузки после загрузки
+                this.recalculateZoneLoads();
             },
 
             setupRouter() {
@@ -719,7 +713,7 @@
             removeNotification(id) { const idx = this.state.notifications.findIndex(n=>n.id===id); if(idx>-1) this.state.notifications.splice(idx,1); },
 
             // ============================================================
-            // СИМУЛЯЦИОННЫЙ ДВИЖОК
+            // СИМУЛЯЦИОННЫЙ ДВИЖОК (исправленный)
             // ============================================================
             startSimulation() {
                 if (this.simulation.isRunning) return;
@@ -760,11 +754,13 @@
                 // Увеличиваем время на 1 минуту
                 this.simulation.time += 1;
 
-                // 1) Обработка запланированных событий (eventQueue)
+                // 1) Обработка всех событий, которые должны произойти в этот момент (time <= simulation.time)
                 const eventsToProcess = this.simulation.eventQueue.filter(e => e.time <= this.simulation.time);
-                eventsToProcess.forEach(e => {
+                // Сортируем по времени (на всякий случай)
+                eventsToProcess.sort((a,b) => a.time - b.time);
+                for (const e of eventsToProcess) {
                     this.processEvent(e);
-                });
+                }
                 // Удаляем обработанные события
                 this.simulation.eventQueue = this.simulation.eventQueue.filter(e => e.time > this.simulation.time);
 
@@ -774,8 +770,13 @@
                     this.scheduleNextArrival();
                 }
 
-                // 3) Обновление загрузки зон (пересчёт)
+                // 3) Пересчёт загрузки зон на основе текущего состояния товаров
                 this.recalculateZoneLoads();
+
+                // Сохраняем изменения после каждого тика (опционально, но надёжнее)
+                this.saveData('items');
+                this.saveData('zones');
+                this.saveData('journal');
             },
 
             scheduleNextArrival() {
@@ -786,16 +787,35 @@
             },
 
             generateRandomArrival() {
+                // Проверяем, есть ли место в зоне «Приёмка»
+                const receptionZone = this.data.zones.find(z => z.name === 'Приёмка');
+                if (!receptionZone) {
+                    this.addNotification('error', 'Зона "Приёмка" не найдена!');
+                    return;
+                }
+                // Пересчитываем загрузку, чтобы быть уверенными
+                this.recalculateZoneLoads();
+                if (receptionZone.currentLoad >= receptionZone.capacity) {
+                    // Нет места — откладываем поступление на 1 минуту
+                    this.addNotification('warning', 'Приёмка заполнена, поступление отложено на 1 мин');
+                    this.simulation.eventQueue.push({
+                        time: this.simulation.time + 1,
+                        type: 'arrival_retry',
+                        itemId: null,
+                        detail: 'Повторная попытка поступления'
+                    });
+                    return;
+                }
+
+                // Генерируем товар
                 const types = ['Обувь','Одежда','Электроника','Книги','Крупногабарит'];
                 const type = types[Utils.randomInt(0, types.length-1)];
                 const size = Utils.round(Utils.randomFloat(0.5, 2.0), 1);
-                // Выбираем случайного поставщика
                 let contractorId = '';
                 if (this.data.contractors.length > 0) {
                     const c = this.data.contractors[Utils.randomInt(0, this.data.contractors.length-1)];
                     contractorId = c.id;
                 }
-                // Создаём товар в зоне "Приёмка"
                 const item = {
                     id: Utils.generateId(),
                     type: type,
@@ -808,35 +828,29 @@
                     processEnd: null,
                 };
                 this.data.items.push(item);
-                this.saveData('items');
+                // Не меняем currentLoad вручную — пересчитаем позже
 
                 // Событие поступления
                 this.addJournalEvent('arrival', 'Поступление', item.id, `Товар ${type} (${size} ед.) от ${this.getContractorName(contractorId)}`);
 
-                // Помещаем в зону приёмки (увеличим загрузку)
-                const zone = this.data.zones.find(z => z.name === 'Приёмка');
-                if (zone) zone.currentLoad += 1;
-
-                // Запускаем обработку в зоне приёмки (если есть время обработки)
-                if (zone && zone.processingTime > 0) {
-                    // Планируем событие завершения обработки в приёмке
-                    const processEndTime = this.simulation.time + zone.processingTime;
+                // Запускаем обработку в приёмке, если время обработки > 0
+                if (receptionZone.processingTime > 0) {
+                    const endTime = this.simulation.time + receptionZone.processingTime;
                     this.simulation.eventQueue.push({
-                        time: processEndTime,
+                        time: endTime,
                         type: 'process_end',
                         itemId: item.id,
                         zone: 'Приёмка',
                         detail: `Завершена приёмка товара ${type}`
                     });
-                    // Меняем статус
                     item.status = 'inprogress';
                     item.processStart = this.simulation.time;
-                    this.addJournalEvent('process_start', 'Начало обработки', item.id, `Приёмка: ${type}`);
+                    this.addJournalEvent('process_start', 'Начало обработки', item.id, `Приёмка (${receptionZone.processingTime} мин)`);
                 } else {
-                    // Если время обработки 0, сразу переходим к маршрутизации
+                    // Если время обработки 0, сразу маршрутизируем
                     this.routeItem(item);
                 }
-                // Сохраняем изменения
+                // Сохраняем товар
                 this.saveData('items');
                 this.addNotification('success', `Поступление: ${type} (${size})`);
             },
@@ -846,79 +860,98 @@
             },
 
             processEvent(event) {
-                const item = this.data.items.find(it => it.id === event.itemId);
-                if (!item) return;
+                const item = event.itemId ? this.data.items.find(it => it.id === event.itemId) : null;
+                // Обработка события поступления-повтора (arrival_retry)
+                if (event.type === 'arrival_retry') {
+                    this.generateRandomArrival(); // повторная попытка
+                    return;
+                }
 
-                if (event.type === 'process_end') {
-                    // Завершение обработки в зоне
-                    const zone = this.data.zones.find(z => z.name === event.zone);
-                    if (zone) {
-                        // Уменьшаем загрузку зоны (товар покидает зону)
-                        zone.currentLoad = Math.max(0, zone.currentLoad - 1);
-                    }
-                    // Меняем статус товара
-                    item.status = 'waiting'; // ожидает маршрутизации
-                    item.processEnd = this.simulation.time;
-                    this.addJournalEvent('process_end', 'Обработка завершена', item.id, `${event.zone} -> готов к маршрутизации`);
-                    // Применяем правила маршрутизации
-                    this.routeItem(item);
-                } else if (event.type === 'move') {
-                    // Перемещение в целевую зону (обработка уже завершена)
-                    const targetZoneName = event.detail;
-                    const targetZone = this.data.zones.find(z => z.name === targetZoneName);
-                    if (targetZone) {
-                        // Проверяем свободное место
-                        if (targetZone.currentLoad < targetZone.capacity) {
-                            targetZone.currentLoad += 1;
-                            item.zone = targetZoneName;
-                            item.status = 'inprogress';
-                            this.addJournalEvent('move', 'Перемещение', item.id, `в ${targetZoneName}`);
-                            // Если у целевой зоны есть время обработки, запускаем обработку
-                            if (targetZone.processingTime > 0) {
-                                const endTime = this.simulation.time + targetZone.processingTime;
-                                this.simulation.eventQueue.push({
-                                    time: endTime,
-                                    type: 'process_end',
-                                    itemId: item.id,
-                                    zone: targetZoneName,
-                                    detail: `Завершена обработка в ${targetZoneName}`
-                                });
-                                item.processStart = this.simulation.time;
-                                this.addJournalEvent('process_start', 'Начало обработки', item.id, `${targetZoneName}`);
-                            } else {
-                                // Если время обработки 0, сразу завершаем
-                                this.simulation.eventQueue.push({
-                                    time: this.simulation.time,
-                                    type: 'process_end',
-                                    itemId: item.id,
-                                    zone: targetZoneName,
-                                    detail: `Мгновенная обработка в ${targetZoneName}`
-                                });
-                            }
+                if (!item) {
+                    // Если товар не найден, просто игнорируем (возможно, уже удалён)
+                    return;
+                }
+
+                switch (event.type) {
+                    case 'process_end': {
+                        // Завершение обработки в зоне
+                        // Устанавливаем статус товара как "ожидает маршрутизации"
+                        item.status = 'waiting';
+                        item.processEnd = this.simulation.time;
+                        this.addJournalEvent('process_end', 'Обработка завершена', item.id, `${event.zone} -> готов к маршрутизации`);
+
+                        // Если это конечная зона (например, Отгрузка), то маршрутизацию не делаем
+                        const zone = this.data.zones.find(z => z.name === event.zone);
+                        if (zone && zone.processingTime === 0) {
+                            // Зона с нулевым временем обработки — товар считается обработанным
+                            item.status = 'processed';
+                            this.addJournalEvent('info', 'Товар готов', item.id, `Обработан в ${event.zone}`);
                         } else {
-                            // Нет места - товар остаётся в текущей зоне, планируем повтор через некоторое время
+                            // Иначе запускаем маршрутизацию дальше
+                            this.routeItem(item);
+                        }
+                        break;
+                    }
+                    case 'move': {
+                        // Перемещение в целевую зону (event.detail содержит имя зоны)
+                        const targetZoneName = event.detail;
+                        const targetZone = this.data.zones.find(z => z.name === targetZoneName);
+                        if (!targetZone) {
+                            this.addJournalEvent('error', 'Ошибка', item.id, `Зона ${targetZoneName} не найдена`);
+                            break;
+                        }
+                        // Проверяем свободное место (пересчёт загрузки уже сделан в tick, но на всякий случай)
+                        this.recalculateZoneLoads(); // обновляем актуальные цифры
+                        if (targetZone.currentLoad >= targetZone.capacity) {
+                            // Нет места — откладываем перемещение на 1 минуту
                             this.addJournalEvent('move_fail', 'Перемещение отложено', item.id, `в ${targetZoneName} (зона заполнена)`);
                             this.simulation.eventQueue.push({
                                 time: this.simulation.time + 1,
                                 type: 'move_retry',
                                 itemId: item.id,
+                                detail: targetZoneName,
+                            });
+                            break;
+                        }
+                        // Перемещаем товар
+                        item.zone = targetZoneName;
+                        if (targetZone.processingTime === 0) {
+                            // Зона с нулевым временем — товар сразу готов
+                            item.status = 'processed';
+                            this.addJournalEvent('move', 'Перемещение (финиш)', item.id, `в ${targetZoneName} (обработан)`);
+                        } else {
+                            item.status = 'inprogress';
+                            item.processStart = this.simulation.time;
+                            this.addJournalEvent('move', 'Перемещение', item.id, `в ${targetZoneName}`);
+                            // Планируем завершение обработки в этой зоне
+                            const endTime = this.simulation.time + targetZone.processingTime;
+                            this.simulation.eventQueue.push({
+                                time: endTime,
+                                type: 'process_end',
+                                itemId: item.id,
                                 zone: targetZoneName,
-                                detail: `Повторная попытка перемещения в ${targetZoneName}`
+                                detail: `Завершена обработка в ${targetZoneName}`
                             });
                         }
+                        break;
                     }
-                } else if (event.type === 'move_retry') {
-                    // Повторная попытка перемещения (рекурсивно вызываем processEvent с типом move)
-                    this.processEvent({ ...event, type: 'move' });
-                } else {
-                    // Другие типы пока игнорируем
+                    case 'move_retry': {
+                        // Повторная попытка перемещения — вызываем move с той же целевой зоной
+                        this.processEvent({ ...event, type: 'move' });
+                        break;
+                    }
+                    default: {
+                        // Неизвестный тип
+                        this.addJournalEvent('error', 'Неизвестное событие', item.id, event.type);
+                    }
                 }
+                // Сохраняем изменения
                 this.saveData('items');
                 this.saveData('zones');
             },
 
             routeItem(item) {
-                // Найти подходящее правило (активное, с максимальным приоритетом)
+                // Найти активное правило с наивысшим приоритетом (меньше число = выше)
                 const sortedRules = this.data.rules.filter(r => r.active).sort((a,b) => a.priority - b.priority);
                 let targetZone = null;
                 for (const rule of sortedRules) {
@@ -928,27 +961,30 @@
                     }
                 }
                 if (!targetZone) {
-                    // Если правило не найдено, отправляем в "Отгрузка" по умолчанию
+                    // По умолчанию — в Отгрузку
                     targetZone = 'Отгрузка';
-                    this.addJournalEvent('info', 'Маршрут по умолчанию', item.id, `Тип ${item.type} -> Отгрузка`);
+                    this.addJournalEvent('route', 'Маршрут по умолчанию', item.id, `Тип ${item.type} -> Отгрузка`);
+                } else {
+                    this.addJournalEvent('route', 'Маршрутизация', item.id, `направлен в ${targetZone}`);
                 }
-                // Запланировать перемещение в целевую зону
+                // Запланировать перемещение в целевую зону (немедленно, в текущий момент времени)
                 this.simulation.eventQueue.push({
                     time: this.simulation.time,
                     type: 'move',
                     itemId: item.id,
                     detail: targetZone,
                 });
-                this.addJournalEvent('route', 'Маршрутизация', item.id, `направлен в ${targetZone}`);
             },
 
             recalculateZoneLoads() {
-                // Пересчитываем загрузку зон на основе текущих товаров
+                // Полностью пересчитываем загрузку каждой зоны на основе текущих товаров
                 this.data.zones.forEach(zone => {
-                    const count = this.data.items.filter(it => it.zone === zone.name && it.status !== 'processed').length;
+                    const count = this.data.items.filter(it => 
+                        it.zone === zone.name && it.status !== 'processed'
+                    ).length;
                     zone.currentLoad = count;
                 });
-                this.saveData('zones');
+                // Сохранять не будем здесь, так как это вызывается часто, сохраним в конце tick
             },
 
             addJournalEvent(type, typeName, itemId, detail) {
@@ -961,7 +997,7 @@
                     detail: detail,
                 };
                 this.data.journal.push(entry);
-                this.saveData('journal');
+                // Не сохраняем каждый раз, чтобы не нагружать — сохраним в tick
             },
 
             getContractorName(id) {
@@ -997,6 +1033,7 @@
                                         if (this.data[key] !== undefined) this.data[key] = imported.data[key];
                                     });
                                     ['items','zones','rules','journal','contractors','settings'].forEach(k => this.saveData(k));
+                                    this.recalculateZoneLoads();
                                     this.addNotification('success', 'Данные импортированы');
                                     location.reload();
                                 }
@@ -1023,6 +1060,9 @@
             },
         };
     }
+
+    // Глобальная ссылка для модулей
+    let globalApp = null;
 
     // ============================================================
     // МОДУЛИ (упрощённые, но функциональные)
@@ -1055,6 +1095,14 @@
             },
             addItem() {
                 if (!globalApp) return;
+                // Проверяем ёмкость приёмки
+                const reception = globalApp.data.zones.find(z => z.name === 'Приёмка');
+                if (!reception) { alert('Зона "Приёмка" не найдена!'); return; }
+                globalApp.recalculateZoneLoads();
+                if (reception.currentLoad >= reception.capacity) {
+                    alert('Приёмка заполнена! Попробуйте позже.');
+                    return;
+                }
                 const item = {
                     id: Utils.generateId(),
                     type: this.newItem.type,
@@ -1068,14 +1116,10 @@
                 };
                 globalApp.data.items.push(item);
                 globalApp.saveData('items');
-                // Добавляем в журнал
                 globalApp.addJournalEvent('arrival', 'Поступление (ручное)', item.id, `Товар ${item.type} (${item.size} ед.)`);
-                // Помещаем в приёмку
-                const zone = globalApp.data.zones.find(z => z.name === 'Приёмка');
-                if (zone) zone.currentLoad += 1;
-                // Запускаем обработку
-                if (zone && zone.processingTime > 0) {
-                    const endTime = globalApp.simulation.time + zone.processingTime;
+                // Запускаем обработку в приёмке
+                if (reception.processingTime > 0) {
+                    const endTime = globalApp.simulation.time + reception.processingTime;
                     globalApp.simulation.eventQueue.push({
                         time: endTime,
                         type: 'process_end',
@@ -1098,13 +1142,8 @@
                 if (confirm('Удалить товар?')) {
                     const idx = this.items.findIndex(it => it.id === id);
                     if (idx > -1) {
-                        const item = this.items[idx];
-                        // Освобождаем зону
-                        const zone = globalApp.data.zones.find(z => z.name === item.zone);
-                        if (zone) zone.currentLoad = Math.max(0, zone.currentLoad - 1);
                         this.items.splice(idx, 1);
                         globalApp.saveData('items');
-                        globalApp.saveData('zones');
                         this.filterItems();
                         globalApp.addNotification('warning', 'Товар удалён');
                     }
@@ -1294,7 +1333,7 @@
         };
     }
 
-    // CONTRACTORS (упрощённо)
+    // CONTRACTORS
     function contractorModule() {
         return {
             contractors: [],
@@ -1333,33 +1372,10 @@
         };
     }
 
-    // Глобальная ссылка
-    let globalApp = null;
+    // Устанавливаем глобальную ссылку после инициализации Alpine
     document.addEventListener('alpine:init', () => {
-        // После инициализации Alpine, сохраняем ссылку на приложение
-        // Но мы можем получить доступ через $data, но проще использовать глобальную переменную
+        // Ничего не делаем, globalApp установится в init() главного приложения
     });
-    // Используем хук, чтобы получить доступ к экземпляру
-    document.addEventListener('DOMContentLoaded', () => {
-        // Alpine.js инициализируется автоматически, мы можем получить доступ через глобальный объект
-        // Но лучше внутри функций использовать globalApp, который устанавливается в init() основного приложения
-    });
-    // Модифицируем app init для установки globalApp
-    const originalInit = app().init;
-    app().init = function() {
-        globalApp = this;
-        originalInit.call(this);
-    };
-    // Переопределим app функцию, чтобы она возвращала экземпляр с изменённым init
-    // Но проще: в коде мы уже используем globalApp внутри модулей, он устанавливается в init() главного приложения.
-    // Так как мы не можем переопределить функцию app напрямую, мы можем после объявления app() изменить прототип.
-    // Сделаем через хук: при создании приложения, в init установим globalApp.
-    // В коде выше мы уже переопределили init, но это не сработает, потому что app() вызывается после.
-    // Исправим: в функции app() добавим в init установку globalApp.
-    // Поскольку мы уже написали app() с init, который устанавливает globalApp, всё должно работать.
-    // Убедимся, что globalApp доступен в модулях.
-    // Всё готово.
 </script>
 </body>
 </html>
-```
